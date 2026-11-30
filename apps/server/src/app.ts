@@ -11,7 +11,10 @@ import { createRealtime } from './realtime'
 import { frontendResponse } from './frontend'
 import type { WebSocketData } from '@socket.io/bun-engine'
 import { PrismaClient } from '../generated/client'
-import { ApiFailure, createGate, errorBody, fail, parse, randomToken, sessionHash, hashToken, userDto, readLimited, createRateLimiter, createAttemptLock, DEFAULT_BODY_READ_TIMEOUT_MS } from './security'
+import { ApiFailure, createGate, errorBody, fail, parse, randomToken, sessionHash, sessionToken, hashToken, userDto, readLimited, createRateLimiter, createAttemptLock, DEFAULT_BODY_READ_TIMEOUT_MS } from './security'
+
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const SESSION_RENEW_BELOW_MS = SESSION_TTL_MS / 2
 
 export interface ApplicationOptions {
   port?: number
@@ -107,12 +110,12 @@ export async function createApplication(options: ApplicationOptions = {}) {
     if (expectedUserId !== null && expectedUserId !== current.userId) return fail(409, 'SESSION_CHANGED', '登录身份已更改，请刷新后重试')
     return current
   }
-  const cookie = (token: string, clear = false) => `anyone_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${clear ? 0 : 2592000}${production ? '; Secure' : ''}`
+  const cookie = (token: string, clear = false) => `anyone_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${clear ? 0 : SESSION_TTL_MS / 1000}${production ? '; Secure' : ''}`
   async function establish(userId: string, oldHash: string | null) {
     const token = randomToken()
     await db.$transaction(async tx => {
       if (oldHash) await tx.session.deleteMany({ where: { id: oldHash } })
-      await tx.session.create({ data: { id: hashToken(token), userId, expiresAt: new Date(Date.now() + 2592000000) } })
+      await tx.session.create({ data: { id: hashToken(token), userId, expiresAt: new Date(Date.now() + SESSION_TTL_MS) } })
       const lobby = await tx.room.upsert({ where: { id: 'lobby' }, create: { id: 'lobby', name: '大厅', description: '公共聊天室', visibility: 'public' }, update: {} })
       await tx.membership.upsert({ where: { roomId_userId: { roomId: lobby.id, userId } }, create: { roomId: lobby.id, userId }, update: {} })
     })
@@ -131,7 +134,15 @@ export async function createApplication(options: ApplicationOptions = {}) {
     } catch { return fail(503, 'NOT_READY', '数据库尚未就绪') }
   })
   app.get('/api/session', async c => {
-    const current = await session(sessionHash(c.req.header('cookie') ?? null))
+    const raw = c.req.header('cookie') ?? null
+    const current = await session(sessionHash(raw))
+    const token = sessionToken(raw)
+    // Sliding expiry: an active session renews once less than half of its lifetime remains,
+    // so regular users are never logged out while idle sessions still expire.
+    if (current && token && current.expiresAt.getTime() - Date.now() < SESSION_RENEW_BELOW_MS) {
+      const renewed = await db.session.updateMany({ where: { id: current.id, expiresAt: { gt: new Date() } }, data: { expiresAt: new Date(Date.now() + SESSION_TTL_MS) } })
+      if (renewed.count === 1) c.header('Set-Cookie', cookie(token))
+    }
     return c.json({ data: { user: current ? userDto(current.user) : null } })
   })
   app.post('/api/auth/guest', async c => {

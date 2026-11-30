@@ -115,6 +115,36 @@ describe('persistent authentication', () => {
     await client.request('/api/auth/logout', {})
     expect((await client.request('/api/session')).body.data.user).toBeNull()
   })
+  test('active sessions slide their expiry once less than half the lifetime remains, expired ones stay dead', async () => {
+    const app = await fixture()
+    const client = agent(app.url)
+    await client.request('/api/auth/guest', { displayName: 'Alice' })
+    const cookie = client.cookie
+    const { PrismaClient } = await import('../generated/client')
+    const db = new PrismaClient({ datasources: { db: { url: app.databaseUrl } } })
+    const day = 24 * 60 * 60 * 1000
+    try {
+      const fresh = await client.request('/api/session')
+      expect(fresh.headers.get('set-cookie')).toBeNull()
+      const created = (await db.session.findFirst())!.expiresAt.getTime()
+
+      await db.session.updateMany({ data: { expiresAt: new Date(Date.now() + 10 * day) } })
+      const renewed = await client.request('/api/session')
+      expect(renewed.body.data.user.displayName).toBe('Alice')
+      expect(renewed.headers.get('set-cookie')).toContain(`${cookie};`)
+      expect(renewed.headers.get('set-cookie')).toContain('Max-Age=2592000')
+      const extended = (await db.session.findFirst())!.expiresAt.getTime()
+      expect(extended).toBeGreaterThan(Date.now() + 29 * day)
+      expect(extended).toBeGreaterThanOrEqual(created)
+      expect(await db.session.count()).toBe(1)
+
+      await db.session.updateMany({ data: { expiresAt: new Date(Date.now() - 1000) } })
+      const expired = await client.request('/api/session')
+      expect(expired.body.data.user).toBeNull()
+      expect(expired.headers.get('set-cookie')).toBeNull()
+      expect((await db.session.findFirst())!.expiresAt.getTime()).toBeLessThan(Date.now())
+    } finally { await db.$disconnect() }
+  })
   test('registration persists Argon2id password, login rotates session, invalid credentials stay opaque', async () => {
     const app = await fixture()
     const client = agent(app.url)
