@@ -409,8 +409,7 @@ small {
   }
 
   .auth-page > header > .eyebrow {
-    max-width: 100px;
-    text-align: right;
+    white-space: nowrap;
     letter-spacing: 0;
   }
 

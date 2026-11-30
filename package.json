@@ -17,7 +17,7 @@
     "start": "bun run apps/server/src/index.ts",
     "audit:security": "bun audit"
   },
-  "overrides": { "deepmerge-ts": "8.0.2" },
+  "overrides": { "deepmerge-ts": "8.0.2", "effect": "3.22.5" },
   "trustedDependencies": ["@prisma/client", "@prisma/engines", "prisma"],
   "devDependencies": {
     "@playwright/test": "1.64.1",
