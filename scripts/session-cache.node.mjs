@@ -19,6 +19,8 @@ async function appHarness() {
   const end = text.indexOf('  if (booting)', start)
   const code = stripTypeScriptTypes(text.slice(start, end).replace('export default ', '') + '\nreturn { user, stale, verification: typeof verification === "undefined" ? undefined : verification }; }')
   const { createSessionRevalidator } = await source('sessionRevalidation')
+  // Passive-freshness is covered by its own tests; here every Date.now() read jumps 10 minutes so focus always checks.
+  const realNow = Date.now; let skew = 0; Date.now = () => realNow() + (skew += 600_000)
   const slots = [], effects = [], cleanups = []
   let index = 0, nextCheck = () => Promise.resolve({ user: { id: 'alice' } })
   const useState = initial => { const n = index++; if (!(n in slots)) slots[n] = typeof initial === 'function' ? initial() : initial; return [slots[n], value => { slots[n] = typeof value === 'function' ? value(slots[n]) : value }] }
@@ -38,7 +40,7 @@ async function appHarness() {
   const render = () => { index = 0; const state = App(); while (effects.length) effects.shift()(); return state }
   const flush = async () => { for (let n = 0; n < 5; n++) await Promise.resolve(); return render() }
   render(); await flush(); await flush()
-  return { render, flush, window, document, sessions, requests, check: fn => { nextCheck = fn }, dispose: () => cleanups.forEach(fn => fn?.()) }
+  return { render, flush, window, document, sessions, requests, check: fn => { nextCheck = fn }, dispose: () => { Date.now = realNow; cleanups.forEach(fn => fn?.()) } }
 }
 
 test('actual App focus transport failure preserves user and exposes a locked uncertain state', async () => {
@@ -277,5 +279,38 @@ test('transport failure holds identity and cache; successful retry resumes the s
   await verifier.revalidate()
   assert.equal(held, false)
   assert.equal(states.at(-1), 'verified')
+  assert.equal(checks, 2)
+})
+
+test('passive focus/visibility skips while the last verification is fresh; online/retry and stale checks still run', async () => {
+  const { createSessionRevalidator } = await source('sessionRevalidation')
+  let time = 0, checks = 0, state = ''
+  const verifier = createSessionRevalidator({ ownerId: 'alice', isCurrent: () => true, freshMs: 300_000, now: () => time,
+    check: async () => { checks++; return { user: { id: 'alice' } } },
+    hold() {}, resume() {}, invalidate() {}, onState: next => { state = next } })
+  time = 60_000
+  await verifier.revalidate(true)
+  assert.equal(checks, 0, 'a tab switch within the fresh window must not touch the network or lock the UI')
+  assert.equal(state, '')
+  await verifier.revalidate()
+  assert.equal(checks, 1, 'explicit/online revalidation always checks')
+  time = 60_000 + 299_000
+  await verifier.revalidate(true)
+  assert.equal(checks, 1, 'success refreshes the window')
+  time = 60_000 + 301_000
+  await verifier.revalidate(true)
+  assert.equal(checks, 2, 'a stale window checks again')
+})
+
+test('a failed check never counts as fresh, so the next passive event retries', async () => {
+  const { createSessionRevalidator } = await source('sessionRevalidation')
+  let time = 0, fail = true, checks = 0
+  const verifier = createSessionRevalidator({ ownerId: 'alice', isCurrent: () => true, freshMs: 300_000, now: () => time,
+    check: async () => { checks++; if (fail) throw new TypeError('offline'); return { user: { id: 'alice' } } },
+    hold() {}, resume() {}, invalidate() {}, onState() {} })
+  time = 400_000
+  await verifier.revalidate(true)
+  time = 400_001; fail = false
+  await verifier.revalidate(true)
   assert.equal(checks, 2)
 })

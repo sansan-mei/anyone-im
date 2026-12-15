@@ -43,12 +43,15 @@ export default function App() {
       isCurrent: () => sessionRef.current === sessionApi && epoch.current === attempt,
       hold: () => sessionApi.hold(), resume: () => sessionApi.resume(),
       invalidate: () => sessionApi.invalidate(), onState: setVerification,
+      freshMs: 5 * 60_000,
     })
     verifier.current = current
     const revalidate = () => { void current.revalidate() }
-    const visible = () => { if (document.visibilityState === 'visible') revalidate() }
-    window.addEventListener('focus', revalidate); window.addEventListener('online', revalidate); document.addEventListener('visibilitychange', visible)
-    return () => { current.dispose(); if (verifier.current === current) verifier.current = null; window.removeEventListener('focus', revalidate); window.removeEventListener('online', revalidate); document.removeEventListener('visibilitychange', visible) }
+    // Focus/tab switches are passive: skip while a recent check is still fresh. Coming back online always checks.
+    const passive = () => { void current.revalidate(true) }
+    const visible = () => { if (document.visibilityState === 'visible') passive() }
+    window.addEventListener('focus', passive); window.addEventListener('online', revalidate); document.addEventListener('visibilitychange', visible)
+    return () => { current.dispose(); if (verifier.current === current) verifier.current = null; window.removeEventListener('focus', passive); window.removeEventListener('online', revalidate); document.removeEventListener('visibilitychange', visible) }
   }, [sessionApi])
   const confirmSession = async () => {
     const attempt = ++epoch.current

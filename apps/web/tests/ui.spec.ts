@@ -125,7 +125,7 @@ test('focus revalidation detects an unannounced account switch before showing an
   await expect(page.getByRole('heading', { name: room.name, exact: true })).toBeVisible()
   const other = await context.newPage(); await other.goto('/')
   await other.evaluate(() => fetch('/api/auth/guest', { method: 'POST', body: '{}' }))
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.evaluate(() => { Date.now = (read => () => read() + 600_000)(Date.now); window.dispatchEvent(new Event('focus')) })
   await expect(page.getByRole('alert')).toContainText('会话已变化')
   await expect(page.getByTestId('app-shell')).toHaveCount(0)
   await expect(page.getByText('B 的房间')).toHaveCount(0)
