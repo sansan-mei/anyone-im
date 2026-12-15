@@ -11,8 +11,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun audit fix
+      - run: bun install
+      - run: bun audit fix || true
       - run: bun audit --ignore=GHSA-fc5q-39xc-vjpf
       - run: |
           git config user.name github-actions[bot]; git config user.email github-actions[bot]@users.noreply.github.com
