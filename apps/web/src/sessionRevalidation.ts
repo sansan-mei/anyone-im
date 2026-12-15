@@ -7,6 +7,10 @@ type Options = {
   resume: () => void
   invalidate: () => void
   onState: (state: VerificationState) => void
+  // Passive triggers (focus/visibility) skip the check while the last successful
+  // verification is younger than this. Explicit/online/retry calls always check.
+  freshMs?: number
+  now?: () => number
 }
 
 // A reversible identity hold is not a logout: keep the workspace/cache mounted,
@@ -14,11 +18,15 @@ type Options = {
 export function createSessionRevalidator(options: Options) {
   let disposed = false
   let flight: Promise<void> | undefined
+  const now = options.now ?? Date.now
+  // The caller creates the revalidator right after a successful /session, so start fresh.
+  let verifiedAt = now()
   const current = () => !disposed && options.isCurrent()
   return {
-    revalidate: (): Promise<void> => {
+    revalidate: (passive = false): Promise<void> => {
       if (!current()) return Promise.resolve()
       if (flight) return flight
+      if (passive && options.freshMs && now() - verifiedAt < options.freshMs) return Promise.resolve()
       options.hold()
       options.onState('checking')
       const pending = Promise.resolve().then(options.check).then(session => {
@@ -27,6 +35,7 @@ export function createSessionRevalidator(options: Options) {
         if (flight === pending) flight = undefined
         if (!current()) return
         if (session.user?.id !== options.ownerId) { options.invalidate(); return }
+        verifiedAt = now()
         options.resume()
         options.onState('verified')
       }, error => {

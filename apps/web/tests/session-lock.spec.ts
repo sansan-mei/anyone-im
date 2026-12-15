@@ -47,7 +47,7 @@ for (const mode of ['transport', 'unavailable'] as const) test(`session ${mode} 
   await page.getByTestId('message-input').fill(draft)
   const before = f.messageReads
   f.setMode(mode)
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.evaluate(() => { Date.now = (read => () => read() + 600_000)(Date.now); window.dispatchEvent(new Event('focus')) })
   const lock = page.getByTestId('session-lock')
   await expect(lock).toBeVisible()
   await expect(page.getByRole('button', { name: '重新验证会话', exact: true })).toBeEnabled()
@@ -66,7 +66,7 @@ test('uncertain identity closes body portals and releases focus for retry', asyn
   await page.getByRole('button', { name: '个人设置', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '个人设置', exact: true })).toBeVisible()
   f.setMode('unavailable')
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.evaluate(() => { Date.now = (read => () => read() + 600_000)(Date.now); window.dispatchEvent(new Event('focus')) })
   const retry = page.getByRole('button', { name: '重新验证会话', exact: true })
   await expect(retry).toBeEnabled()
   await expect(page.locator('.modal:visible, .modal-overlay:visible')).toHaveCount(0)
@@ -83,7 +83,7 @@ test('a nested room action confirmation releases its portal focus scope while se
   await page.getByRole('button', { name: '撤销全部邀请', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '撤销全部邀请？', exact: true })).toBeVisible()
   f.setMode('unavailable')
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.evaluate(() => { Date.now = (read => () => read() + 600_000)(Date.now); window.dispatchEvent(new Event('focus')) })
   const retry = page.getByRole('button', { name: '重新验证会话', exact: true })
   await expect(retry).toBeEnabled()
   await expect(page.locator('.modal:visible, .modal-overlay:visible')).toHaveCount(0)
@@ -104,7 +104,7 @@ test('a nested room action confirmation releases its portal focus scope while se
 for (const requested of ['', room.id, 'unjoined-private-room']) test(`an interrupted initial room response retries startup selection/deeplinks: ${requested || 'desktop default'}`, async ({ page }) => {
   const f = await fixture(page, { deferRooms: true, query: requested ? `?room=${requested}` : '' })
   f.setMode('unavailable')
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.evaluate(() => { Date.now = (read => () => read() + 600_000)(Date.now); window.dispatchEvent(new Event('focus')) })
   const retry = page.getByRole('button', { name: '重新验证会话', exact: true })
   await expect(retry).toBeEnabled()
   const oldResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/rooms')
@@ -125,7 +125,7 @@ for (const requested of ['', room.id, 'unjoined-private-room']) test(`an interru
 for (const settlement of ['before resume', 'after resume'] as const) test(`same-session resume automatically reauthorizes a pending image settling ${settlement}`, async ({ page }) => {
   const f = await fixture(page, { attachment: true })
   f.setMode('unavailable')
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.evaluate(() => { Date.now = (read => () => read() + 600_000)(Date.now); window.dispatchEvent(new Event('focus')) })
   const retry = page.getByRole('button', { name: '重新验证会话', exact: true })
   await expect(retry).toBeEnabled()
   const releaseOld = async () => {
@@ -143,7 +143,7 @@ for (const settlement of ['before resume', 'after resume'] as const) test(`same-
   await expect(page.getByRole('button', { name: '重试加载图片', exact: true })).toHaveCount(0)
   // A later successful check must retain the valid blob instead of refetching.
   const blob = await page.getByRole('img', { name: 'recovered.png', exact: true }).getAttribute('src')
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.evaluate(() => { Date.now = (read => () => read() + 600_000)(Date.now); window.dispatchEvent(new Event('focus')) })
   await expect(page.getByTestId('session-lock')).toHaveCount(0)
   await expect(page.getByRole('img', { name: 'recovered.png', exact: true })).toHaveAttribute('src', blob!)
   expect(f.imageReads).toBe(2)
@@ -152,7 +152,7 @@ for (const settlement of ['before resume', 'after resume'] as const) test(`same-
 test('authoritative replacement identity destroys the old workspace rather than unlocking its cache', async ({ page }) => {
   const f = await fixture(page)
   f.setMode('replacement')
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.evaluate(() => { Date.now = (read => () => read() + 600_000)(Date.now); window.dispatchEvent(new Event('focus')) })
   await expect(page.getByRole('button', { name: '重新确认身份', exact: true })).toBeVisible()
   await expect(page.getByTestId('app-shell')).toHaveCount(0)
   await expect(page.getByText(message.text, { exact: true })).toHaveCount(0)
