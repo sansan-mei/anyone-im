@@ -18,7 +18,7 @@ type Options = {
 export function createSessionRevalidator(options: Options) {
   let disposed = false
   let flight: Promise<void> | undefined
-  const now = options.now ?? Date.now
+  const now = options.now ?? (() => Date.now())
   // The caller creates the revalidator right after a successful /session, so start fresh.
   let verifiedAt = now()
   const current = () => !disposed && options.isCurrent()
