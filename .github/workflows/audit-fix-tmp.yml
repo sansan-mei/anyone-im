@@ -1,0 +1,20 @@
+name: tmp audit fix
+on:
+  push:
+    branches: [fix/audit-deps]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    if: github.actor != 'github-actions[bot]'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun audit fix
+      - run: bun audit --ignore=GHSA-fc5q-39xc-vjpf
+      - run: |
+          git config user.name github-actions[bot]; git config user.email github-actions[bot]@users.noreply.github.com
+          git rm -q .github/workflows/audit-fix-tmp.yml
+          git add -A; git commit -m "fix(deps): bun audit fix（socket.io 依赖高危公告）"; git push
