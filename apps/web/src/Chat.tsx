@@ -43,7 +43,7 @@ function rememberPosition(key: string, position: Position) {
   positions.delete(key); positions.set(key, position)
   while (positions.size > MAX_CACHED_ROOMS) positions.delete(positions.keys().next().value!)
 }
-export function Chat({ user, room, state, visible = true, onRead }: { user: User; room: RoomSummary; state: MessageState; visible?: boolean; onRead: (seq: number) => void }) {
+export function Chat({ user, room, state, visible = true, lock, onRetry, onRead }: { user: User; room: RoomSummary; state: MessageState; visible?: boolean; lock?: 'checking' | 'uncertain'; onRetry: () => void; onRead: (seq: number) => void }) {
   const api = useApi()
   const [draft, setDraft] = useState(''), [atBottom, setAtBottom] = useState(true), [readError, setReadError] = useState('')
   const upload = useAttachment(room.id), fileInput = useRef<HTMLInputElement>(null)
@@ -117,13 +117,13 @@ export function Chat({ user, room, state, visible = true, onRead }: { user: User
     anchor.current = captureAnchor(el)
     void (direction === 'older' ? state.loadOlder() : state.loadNewer())
   }
-  const send = () => { if ((!draft.trim() && !upload.attachment) || upload.uploading) return; state.send(draft, upload.attachment); setDraft(''); upload.clear(); if (textarea.current) textarea.current.style.height = ''; /* Do not steal the viewport from a history reader. */ }
+  const send = () => { if (lock || (!draft.trim() && !upload.attachment) || upload.uploading) return; state.send(draft, upload.attachment); setDraft(''); upload.clear(); if (textarea.current) textarea.current.style.height = ''; /* Do not steal the viewport from a history reader. */ }
   return <>
     <div className="timeline" ref={list} onScroll={measure} data-testid="message-list" role="log" aria-label="消息记录" aria-live="polite" aria-relevant="additions">
       {state.hasMore && <div className="history-control"><button className="text-button" disabled={state.olderLoading} onClick={() => pageHistory('older')}>{state.olderLoading ? '正在加载…' : '加载更早消息'}</button></div>}
       {state.loading && <p className="timeline-notice" role="status">正在加载消息…</p>}
       {state.error && <p role="alert" className="error">{state.error}<button className="text-button" onClick={() => state.loadInitial(room.id, true)}>重新加载消息</button></p>}
-      {!state.loading && !state.error && !state.messages.length && !state.outbox.length && <div className="conversation-empty"><MessageSquare size={28}/><h3>从第一句开始</h3><p>这里还很安静。发一条消息，开启对话吧。</p><span className="room-tag">{room.name}</span></div>}
+      {!lock && !state.loading && !state.error && !state.messages.length && !state.outbox.length && <div className="conversation-empty"><MessageSquare size={28}/><h3>从第一句开始</h3><p>这里还很安静。发一条消息，开启对话吧。</p><span className="room-tag">{room.name}</span></div>}
       {state.messages.map((m,i) => <Fragment key={m.id}>
         {(!i || new Date(state.messages[i-1].createdAt).toDateString() !== new Date(m.createdAt).toDateString()) && <div className="date-divider"><span>{new Date(m.createdAt).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', year: 'numeric' })}</span></div>}
         {/* Layout/paint containment, not DOM virtualization; the history window bounds nodes. */}
@@ -138,12 +138,12 @@ export function Chat({ user, room, state, visible = true, onRead }: { user: User
     {readError && <p className="read-error">已读位置尚未同步：{readError}</p>}
     {upload.file && <div className="attachment-preview">{upload.attachment ? <AttachedImage attachment={upload.attachment}/> : <ImageIcon size={24}/>}<div><strong>{upload.file.name}</strong><span role="status">{upload.uploading ? '正在上传图片…' : upload.attachment ? '图片已就绪' : '图片上传失败'}</span></div>{!upload.uploading && !upload.attachment && <button className="text-button" onClick={() => upload.file && upload.upload(upload.file)}>重试上传</button>}<button className="icon" aria-label="移除待发送图片" onClick={upload.clear}><X size={17}/></button></div>}
     {upload.error && <p role="alert" className="upload-error">{upload.error}</p>}
-    <div id="composer-hint" className="composer-note">Enter 发送 · Shift + Enter 换行</div>
-    <form className="composer" onSubmit={e => { e.preventDefault(); send() }}>
+    <div id="composer-hint" className="composer-note" data-testid={lock ? 'session-lock' : undefined} role={lock ? 'status' : undefined}>{lock === 'checking' ? '正在确认会话身份…' : lock ? <>暂时无法确认会话身份，发送已锁定，草稿保留。<button type="button" className="text-button" onClick={onRetry}>重新验证会话</button></> : 'Enter 发送 · Shift + Enter 换行'}</div>
+    <form className="composer" aria-busy={lock === 'checking'} onSubmit={e => { e.preventDefault(); send() }}>
       <input className="sr-only" type="file" aria-label="选择图片" accept="image/png,image/jpeg,image/webp" ref={fileInput} onChange={e => { const file = e.target.files?.[0]; if (file) void upload.upload(file); e.target.value = '' }}/>
-      <button type="button" className="icon attach-button" aria-label="添加图片" title="PNG、JPEG、WebP，最大 10 MiB" disabled={upload.uploading} onClick={() => fileInput.current?.click()}><ImagePlus size={20}/></button>
-      <textarea ref={textarea} data-testid="message-input" aria-label="输入消息" aria-describedby="composer-hint" rows={1} maxLength={4000} value={draft} onPaste={e => { const file = [...e.clipboardData.files].find(f => f.type.startsWith('image/')); if (file) { e.preventDefault(); void upload.upload(file) } }} onChange={e => { setDraft(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 150)}px` }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); send() } }} placeholder={`发送消息到 ${room.name}`}/>
-      <button data-testid="send-message" className="send" aria-label="发送消息" disabled={upload.uploading || (!draft.trim() && !upload.attachment)}><ArrowUp size={21}/></button>
+      <button type="button" className="icon attach-button" aria-label="添加图片" title="PNG、JPEG、WebP，最大 10 MiB" disabled={!!lock || upload.uploading} onClick={() => fileInput.current?.click()}><ImagePlus size={20}/></button>
+      <textarea ref={textarea} data-testid="message-input" aria-label="输入消息" aria-describedby="composer-hint" rows={1} maxLength={4000} readOnly={!!lock} value={draft} onPaste={e => { const file = [...e.clipboardData.files].find(f => f.type.startsWith('image/')); if (file) { e.preventDefault(); if (!lock) void upload.upload(file) } }} onChange={e => { setDraft(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 150)}px` }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); send() } }} placeholder={`发送消息到 ${room.name}`}/>
+      <button data-testid="send-message" className="send" aria-label="发送消息" disabled={!!lock || upload.uploading || (!draft.trim() && !upload.attachment)}><ArrowUp size={21}/></button>
     </form>
 
     <Modal open={visible && !!deleting} onOpenChange={v => { if (!v && !deleteBusy) setDeleting(null) }} title="删除这条消息？" description="删除后所有成员都将看到消息已删除的提示，此操作无法撤销。"><div className="modal-body stack">{deleteError && <p role="alert" className="error">{deleteError}</p>}<button className="danger" disabled={deleteBusy} onClick={async () => { if (!deleting) return; setDeleteBusy(true); try { await api(`/messages/${encodeURIComponent(deleting.id)}`, 'DELETE'); state.tombstone(deleting.id); setDeleting(null) } catch(e) { setDeleteError(errorText(e)) } finally { setDeleteBusy(false) } }}>确认删除</button><button className="secondary" disabled={deleteBusy} onClick={() => setDeleting(null)}>取消</button></div></Modal>
