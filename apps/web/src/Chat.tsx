@@ -18,8 +18,28 @@ async function copyText(text: string) {
   try { return document.execCommand('copy') } catch { return false } finally { area.remove() }
 }
 export type MessageState = ReturnType<typeof useMessages>
-const positions = new Map<string, { top: number; bottom: boolean }>()
-function rememberPosition(key: string, position: { top: number; bottom: boolean }) {
+// A message and where it sits: `offset` from the viewport top, `at` within the scrolled content.
+type Anchor = { id: string; offset: number; at: number }
+type Position = { top: number; bottom: boolean; anchor: Anchor | null }
+const positions = new Map<string, Position>()
+function offsetIn(list: HTMLElement, item: Element) { return item.getBoundingClientRect().top - list.getBoundingClientRect().top }
+function findMessage(list: HTMLElement, id: string) { return list.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`) }
+// Prefer the first message starting inside the viewport: growth above its top can then be compensated.
+function captureAnchor(list: HTMLElement): Anchor | null {
+  const viewport = list.getBoundingClientRect()
+  let straddling: HTMLElement | undefined
+  for (const item of list.querySelectorAll<HTMLElement>('[data-message-id]')) {
+    const box = item.getBoundingClientRect()
+    if (box.bottom <= viewport.top) continue
+    if (box.top >= viewport.top && box.top < viewport.bottom) { straddling = item; break }
+    straddling ??= item
+    if (box.top >= viewport.bottom) break
+  }
+  if (!straddling) return null
+  const offset = offsetIn(list, straddling)
+  return { id: straddling.dataset.messageId!, offset, at: offset + list.scrollTop }
+}
+function rememberPosition(key: string, position: Position) {
   positions.delete(key); positions.set(key, position)
   while (positions.size > MAX_CACHED_ROOMS) positions.delete(positions.keys().next().value!)
 }
@@ -32,7 +52,8 @@ export function Chat({ user, room, state, visible = true, onRead }: { user: User
   useEffect(() => () => window.clearTimeout(copiedTimer.current), [])
   const copyMessage = async (m: Message) => { if (!m.text || !await copyText(m.text)) return; setCopied(m.id); window.clearTimeout(copiedTimer.current); copiedTimer.current = window.setTimeout(() => setCopied(null), 1500) }
   const list = useRef<HTMLDivElement>(null), textarea = useRef<HTMLTextAreaElement>(null), stick = useRef(true), initial = useRef(true)
-  const anchor = useRef<{ id?: string; offset: number; top: number; height: number } | null>(null)
+  const anchor = useRef<Anchor | null>(null), newer = useRef(state.hasNewer)
+  newer.current = state.hasNewer
   const key = `${user.id}:${room.id}`, lastRead = useRef(room.lastReadSeq), reading = useRef(0), onReadRef = useRef(onRead)
   onReadRef.current = onRead; lastRead.current = Math.max(lastRead.current, room.lastReadSeq)
   const [foreground, setForeground] = useState(document.visibilityState === 'visible')
@@ -40,33 +61,50 @@ export function Chat({ user, room, state, visible = true, onRead }: { user: User
   const measure = () => {
     const el = list.current; if (!el) return
     const bottom = el.scrollHeight - el.clientHeight - el.scrollTop < 48
-    stick.current = bottom; setAtBottom(bottom); rememberPosition(key, { top: el.scrollTop, bottom })
+    // The bottom of a history window is not the bottom of the conversation: never follow it.
+    stick.current = bottom && !newer.current; setAtBottom(bottom)
+    anchor.current = captureAnchor(el)
+    rememberPosition(key, { top: el.scrollTop, bottom: stick.current, anchor: anchor.current })
   }
+  // Content changed size: follow the bottom, or keep the message being read where it was.
+  // Only the content's own shift is applied, so scrolling done meanwhile is kept.
+  const settle = () => {
+    const el = list.current; if (!el) return
+    if (stick.current) { el.scrollTop = el.scrollHeight; measure(); return }
+    const saved = anchor.current, item = saved && findMessage(el, saved.id)
+    if (!saved || !item) return
+    const shift = offsetIn(el, item) + el.scrollTop - saved.at
+    if (Math.abs(shift) < 0.5) return
+    el.scrollTop += shift; measure()
+  }
+  const settleRef = useRef(settle)
+  settleRef.current = settle
   const jump = () => {
     const el = list.current; if (!el) return
-    anchor.current = null; stick.current = true; setAtBottom(true); setReadError('')
+    stick.current = true; setAtBottom(true); setReadError('')
     if (state.hasNewer) { initial.current = true; positions.delete(key); void state.loadLatest() }
     else { el.scrollTop = el.scrollHeight; measure() }
   }
+  // Images and off-screen messages (content-visibility) change height without any React commit.
+  const resize = useRef<ResizeObserver | null>(null)
+  useEffect(() => () => { resize.current?.disconnect(); resize.current = null }, [])
   useLayoutEffect(() => {
     const el = list.current; if (!el || state.loading) return
     if (initial.current && state.messages.length) {
       initial.current = false; const position = positions.get(key)
       stick.current = position?.bottom ?? true
-      el.scrollTop = position && !position.bottom ? position.top : el.scrollHeight
-      measure(); return
-    }
-    if (anchor.current) {
-      if (state.olderLoading) return
-      const saved = anchor.current
-      const item = saved.id ? el.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(saved.id)}"]`) : null
-      if (item) el.scrollTop += item.getBoundingClientRect().top - saved.offset
-      else el.scrollTop = saved.top + el.scrollHeight - saved.height
-      anchor.current = null; measure(); return
-    }
-    if (stick.current) { el.scrollTop = el.scrollHeight; measure() }
-  }, [state.messages, state.outbox.length, state.loading, state.olderLoading, state.hasMore, key])
-  useEffect(() => () => { const el = list.current; if (el) rememberPosition(key, { top: el.scrollTop, bottom: stick.current }) }, [key])
+      if (position && !position.bottom) {
+        el.scrollTop = position.top
+        const item = position.anchor && findMessage(el, position.anchor.id)
+        if (item) el.scrollTop += offsetIn(el, item) - position.anchor!.offset
+      } else el.scrollTop = el.scrollHeight
+      measure()
+    } else settle()
+    if (typeof ResizeObserver === 'undefined') return
+    resize.current ??= new ResizeObserver(() => settleRef.current())
+    resize.current.observe(el)
+    for (const child of el.children) resize.current.observe(child)
+  })
   const latestSeq = state.messages.at(-1)?.seq || 0
   useEffect(() => {
     if (!visible || !foreground || !atBottom || state.loading || !latestSeq || latestSeq <= lastRead.current || latestSeq <= reading.current) return
@@ -76,11 +114,9 @@ export function Chat({ user, room, state, visible = true, onRead }: { user: User
   const pageHistory = (direction: 'older' | 'newer') => {
     const el = list.current; if (!el) return
     stick.current = false; setAtBottom(false)
-    const item = [...el.querySelectorAll<HTMLElement>('[data-message-id]')].find(node => node.getBoundingClientRect().bottom > el.getBoundingClientRect().top)
-    anchor.current = { id: item?.dataset.messageId, offset: item?.getBoundingClientRect().top || 0, top: el.scrollTop, height: el.scrollHeight }
+    anchor.current = captureAnchor(el)
     void (direction === 'older' ? state.loadOlder() : state.loadNewer())
   }
-  const imageLoaded = () => { const el = list.current; if (el && stick.current) el.scrollTop = el.scrollHeight }
   const send = () => { if ((!draft.trim() && !upload.attachment) || upload.uploading) return; state.send(draft, upload.attachment); setDraft(''); upload.clear(); if (textarea.current) textarea.current.style.height = ''; /* Do not steal the viewport from a history reader. */ }
   return <>
     <div className="timeline" ref={list} onScroll={measure} data-testid="message-list" role="log" aria-label="消息记录" aria-live="polite" aria-relevant="additions">
@@ -92,10 +128,10 @@ export function Chat({ user, room, state, visible = true, onRead }: { user: User
         {(!i || new Date(state.messages[i-1].createdAt).toDateString() !== new Date(m.createdAt).toDateString()) && <div className="date-divider"><span>{new Date(m.createdAt).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', year: 'numeric' })}</span></div>}
         {/* Layout/paint containment, not DOM virtualization; the history window bounds nodes. */}
         <article data-message-id={m.id} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 120px' }} className={`message ${m.sender.id === user.id ? 'own' : ''}`}>
-          <span className="avatar" aria-hidden="true">{m.sender.displayName.slice(0,1)}</span><div className="message-content"><div className="message-meta"><strong>{m.sender.displayName}</strong><time dateTime={m.createdAt}>{new Date(m.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</time></div><div className="bubble">{m.deletedAt || state.deleted.has(m.id) ? <span className="tombstone">消息已删除</span> : <>{m.attachment && <AttachedImage attachment={m.attachment} onLoad={imageLoaded}/ >}{m.text && <div className="message-text">{m.text}</div>}</>}</div>{!m.deletedAt && !state.deleted.has(m.id) && (m.text || m.sender.id === user.id || room.role === 'owner') && <div className="message-actions">{m.text && <button type="button" aria-label={copied === m.id ? '已复制' : '复制消息'} onClick={() => copyMessage(m)}>{copied === m.id ? <Check size={13}/> : <Copy size={13}/>}<span>{copied === m.id ? '已复制' : '复制'}</span></button>}{(m.sender.id === user.id || room.role === 'owner') && <button type="button" className="danger-action" aria-label="删除消息" onClick={e => { rememberFocus(e); setDeleteError(''); setDeleting(m) }}><Trash2 size={13}/><span>删除</span></button>}</div>}</div>
+          <span className="avatar" aria-hidden="true">{m.sender.displayName.slice(0,1)}</span><div className="message-content"><div className="message-meta"><strong>{m.sender.displayName}</strong><time dateTime={m.createdAt}>{new Date(m.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</time></div><div className="bubble">{m.deletedAt || state.deleted.has(m.id) ? <span className="tombstone">消息已删除</span> : <>{m.attachment && <AttachedImage attachment={m.attachment} />}{m.text && <div className="message-text">{m.text}</div>}</>}</div>{!m.deletedAt && !state.deleted.has(m.id) && (m.text || m.sender.id === user.id || room.role === 'owner') && <div className="message-actions">{m.text && <button type="button" aria-label={copied === m.id ? '已复制' : '复制消息'} onClick={() => copyMessage(m)}>{copied === m.id ? <Check size={13}/> : <Copy size={13}/>}<span>{copied === m.id ? '已复制' : '复制'}</span></button>}{(m.sender.id === user.id || room.role === 'owner') && <button type="button" className="danger-action" aria-label="删除消息" onClick={e => { rememberFocus(e); setDeleteError(''); setDeleting(m) }}><Trash2 size={13}/><span>删除</span></button>}</div>}</div>
         </article>
       </Fragment>)}
-      {state.outbox.map(o => <article key={o.input.clientMessageId} className="message own pending"><div className="message-content"><div className="message-meta"><span>待发送</span></div><div className="bubble">{o.attachment && <AttachedImage attachment={o.attachment} onLoad={imageLoaded}/ >}{o.input.text && <div className="message-text">{o.input.text}</div>}</div><div className={`send-status ${o.state === 'failed' ? 'failed' : ''}`}>{o.state === 'sending' ? <span role="status">发送中…</span> : <><span>{o.error || '发送失败'}</span><button aria-label="重试发送" onClick={() => state.retry(o)}><RotateCcw size={13}/>重试</button></>}</div></div></article>)}
+      {state.outbox.map(o => <article key={o.input.clientMessageId} className="message own pending"><div className="message-content"><div className="message-meta"><span>待发送</span></div><div className="bubble">{o.attachment && <AttachedImage attachment={o.attachment} />}{o.input.text && <div className="message-text">{o.input.text}</div>}</div><div className={`send-status ${o.state === 'failed' ? 'failed' : ''}`}>{o.state === 'sending' ? <span role="status">发送中…</span> : <><span>{o.error || '发送失败'}</span><button aria-label="重试发送" onClick={() => state.retry(o)}><RotateCcw size={13}/>重试</button></>}</div></div></article>)}
     </div>
     {state.hasNewer && <div className="history-control" aria-label="历史窗口导航"><button className="text-button" disabled={state.olderLoading} onClick={() => pageHistory('newer')}>{state.olderLoading ? '正在加载…' : '加载更新消息'}</button><button className="text-button" aria-label="回到最新消息" onClick={jump}>回到最新</button></div>}
     {!state.hasNewer && !atBottom && <button className="jump-latest" aria-label="回到最新消息" onClick={jump}><ArrowDown size={15}/>回到最新</button>}
