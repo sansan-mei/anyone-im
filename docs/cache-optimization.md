@@ -3,7 +3,7 @@
 ## Visible changes
 
 - Images can reuse the browser's private HTTP cache after online ETag/304 authorization. A 304 skips both the original image transfer and the database binary SELECT; it is not an offline or zero-request cache.
-- Focus/visibility/network recovery preserves the current page's memory-only conversation and drafts while identity is uncertain. Sensitive UI and protected operations remain locked until the same identity is verified; a confirmed account change still destroys the old workspace.
+- Focus/visibility/network recovery preserves the current page's memory-only conversation and drafts while identity is uncertain. The conversation stays visible; sending and protected operations remain locked until the same identity is verified; a confirmed account change still destroys the old workspace.
 - Images request their original bytes only near the visible viewport. Already-started images are not discarded simply because they scroll out of view.
 - Startup/connection room-list work coalesces while pending. Valid deletion-change cursors avoid scanning the cached transcript on every room switch/reconnect. Restart/overflow falls back to authoritative reconciliation.
 - History uses an 8-room LRU and a 300-message bidirectional window. Older/newer/latest controls preserve access to trimmed history. Article layout/paint containment and bounded DOM size reduce long-list work; this is not DOM virtualization.

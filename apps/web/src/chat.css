@@ -419,6 +419,11 @@
   line-height: 1.5;
 }
 
+.composer textarea:read-only {
+  opacity: .55;
+  cursor: wait;
+}
+
 .composer textarea:focus-visible {
   outline: none;
 }

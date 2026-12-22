@@ -164,7 +164,7 @@ test('actual Workspace startup/connect coalesce without sharing caller-generatio
   const location = { pathname: '/', search: '', href: 'https://example.invalid/' }
   const fn = new Function('useApi', 'useState', 'useRef', 'useMemo', 'useCallback', 'useEffect', 'useMessages', 'useMessageNotifications', 'createRoomRequest', 'location', 'history', 'matchMedia', 'errorText', `${code}; return Workspace`)
   const Workspace = fn(() => api, useState, value => ({ current: value }), make => make(), value => value, effect => { cleanup = effect() }, () => ({}), () => ({ baseline: rooms => baselines.push(rooms) }), createRoomRequest, location, { replaceState() {} }, () => ({ matches: false }), String)
-  const workspace = Workspace({ user: { id: 'alice' }, paused: false })
+  const workspace = Workspace({ user: { id: 'alice' } })
   const stale = workspace.refresh(true, () => false), live = workspace.refresh(true, () => true)
   assert.equal(calls, 1, 'startup and both connection callers share HTTP work')
   const room = { id: 'room1', lastSeq: 5, lastReadSeq: 1, lastMessage: null }
@@ -196,7 +196,7 @@ async function workspaceHarness(search = '') {
   const baseline = rooms => baselines.push(rooms)
   const fn = new Function('useApi', 'useState', 'useRef', 'useMemo', 'useCallback', 'useEffect', 'useMessages', 'useMessageNotifications', 'createRoomRequest', 'location', 'history', 'matchMedia', 'errorText', `${code}; return Workspace`)
   const Workspace = fn(() => api, useState, useRef, useMemo, (fn, deps) => useMemo(() => fn, deps), useEffect, () => ({}), () => ({ baseline }), createRoomRequest, location, { replaceState: (...args) => replacements.push(args) }, () => ({ matches: false }), String)
-  const render = () => { index = 0; const state = Workspace({ user: { id: 'alice' }, paused }); while (effects.length) effects.shift()(); return state }
+  const render = () => { index = 0; const state = Workspace({ user: { id: 'alice' }, lock: paused ? 'checking' : undefined }); while (effects.length) effects.shift()(); return state }
   const flush = async () => { for (let n = 0; n < 8; n++) await Promise.resolve(); return render() }
   render()
   return { gates, baselines, replacements, render, flush, pause: () => { paused = true; current = false; return render() }, resume: () => { paused = false; current = true; return render() }, dispose: () => cleanups.forEach(fn => fn?.()) }

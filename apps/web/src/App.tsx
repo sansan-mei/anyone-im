@@ -66,12 +66,10 @@ export default function App() {
   if (booting) return <div className="boot"><Brand/><p role="status">正在连接你的会话…</p></div>
   if (stale) return <main className="boot"><Brand/><p role="alert">{SESSION_CHANGED_TEXT}</p>{error && <p role="alert">{error}</p>}<button className="primary" disabled={busy} onClick={() => void confirmSession()}>重新确认身份</button></main>
   if (user && sessionApi) {
-    const locked = verification !== 'verified'
+    // Unverified identity only locks sending; the conversation stays readable.
+    const lock = verification === 'verified' ? undefined : verification
     return <SessionContext.Provider value={sessionApi}>
-      <div hidden={locked} inert={locked} aria-hidden={locked ? true : undefined} style={{ display: locked ? 'none' : 'contents' }}>
-        <Workspace install={install} key={user.id} user={user} paused={locked} setUser={u => { if (u?.id !== user.id) { epoch.current++; sessionApi.dispose(); announce() } setUser(u); if (!u) { setMode('guest'); setPassword('') } }}/>
-      </div>
-      {locked && <main className="boot" data-testid="session-lock"><style>{'.modal,.modal-overlay{display:none!important}'}</style><Brand/><p role="status">{verification === 'checking' ? '正在重新确认会话身份…' : '暂时无法确认会话身份，内容已锁定。网络恢复后可继续，未发送内容仍保留在当前页面。'}</p><button className="primary" disabled={verification === 'checking'} onClick={() => void verifier.current?.revalidate()}>重新验证会话</button></main>}
+      <Workspace install={install} key={user.id} user={user} lock={lock} onRetry={() => void verifier.current?.revalidate()} setUser={u => { if (u?.id !== user.id) { epoch.current++; sessionApi.dispose(); announce() } setUser(u); if (!u) { setMode('guest'); setPassword('') } }}/>
     </SessionContext.Provider>
   }
   return <main className="auth-page">
