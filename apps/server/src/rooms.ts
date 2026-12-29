@@ -1,5 +1,5 @@
-import type { Message as MessageDTO, RoomSummary, Attachment as AttachmentDTO, SendMessageInput, MessagePage } from '@anyone-im/contracts'
-import { DEFAULT_MESSAGE_PAGE_SIZE, MAX_MESSAGE_PAGE_SIZE, SHORT_ROOM_TTL_MS, LONG_ROOM_IDLE_MS, type RoomLifetime } from '@anyone-im/contracts'
+import type { SearchPage, Message as MessageDTO, RoomSummary, Attachment as AttachmentDTO, SendMessageInput, MessagePage } from '@anyone-im/contracts'
+import { DEFAULT_MESSAGE_PAGE_SIZE, MAX_MESSAGE_PAGE_SIZE, SEARCH_PAGE_SIZE, SHORT_ROOM_TTL_MS, LONG_ROOM_IDLE_MS, type RoomLifetime } from '@anyone-im/contracts'
 import { randomInt } from 'node:crypto'
 import { PrismaClient, Prisma } from '../generated/client'
 import { fail, hashToken, randomToken, userDto } from './security'
@@ -139,6 +139,23 @@ export class Rooms {
     if (!forward) messages.reverse()
     // Caller holds the application gate: rows and cursor describe one authoritative point.
     return { messages: messages.map(message => messageDto(message, this.now())), hasMore: results.length > limit, changeCursor: this.changes.cursor() }
+  }
+  /** Text search over the rooms the user still belongs to; closed rooms are excluded even before the sweep. */
+  async search(userId: string, { q, roomId, cursor }: { q: string; roomId?: string; cursor?: string }): Promise<SearchPage> {
+    if (roomId) await this.member(roomId, userId)
+    const memberships = await this.db.membership.findMany({ where: { userId, active: true, banned: false, ...(roomId ? { roomId } : {}) }, select: { room: { select: { ...lifecycleSelect, name: true } } } })
+    const names = new Map(memberships.filter(m => !this.closed(m.room)).map(m => [m.room.id, m.room.name]))
+    const [time, id] = cursor?.split('_') ?? []
+    const before = time ? new Date(Number(time)) : undefined
+    if (before && Number.isNaN(before.getTime())) return fail(400, 'INVALID_INPUT', '分页参数无效')
+    if (!names.size) return { results: [], nextCursor: null }
+    // Raw LIKE: Prisma `contains` leaves % and _ as wildcards. An explicit ESCAPE behaves the same on MySQL and SQLite.
+    const pattern = `%${q.replace(/[!%_]/g, '!$&')}%`
+    const older = before ? Prisma.sql`AND (createdAt < ${before} OR (createdAt = ${before} AND id < ${id}))` : Prisma.empty
+    const ids = await this.db.$queryRaw<Array<{ id: string }>>`SELECT id FROM Message WHERE roomId IN (${Prisma.join([...names.keys()])}) AND deletedAt IS NULL AND text LIKE ${pattern} ESCAPE '!' ${older} ORDER BY createdAt DESC, id DESC LIMIT ${SEARCH_PAGE_SIZE + 1}`
+    const found = await this.db.message.findMany({ where: { id: { in: ids.map(row => row.id) } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: messageInclude })
+    const page = found.slice(0, SEARCH_PAGE_SIZE), last = page.at(-1)
+    return { results: page.map(m => ({ message: messageDto(m, this.now()), roomName: names.get(m.roomId)! })), nextCursor: found.length > SEARCH_PAGE_SIZE && last ? `${last.createdAt.getTime()}_${last.id}` : null }
   }
   async send(roomId: string, userId: string, sessionId: string, input: SendMessageInput) {
     return this.db.$transaction(async tx => {

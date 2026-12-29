@@ -58,12 +58,12 @@ export async function readLimited(request: Request, limit: number, timeoutMs = D
   for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.byteLength }
   return result
 }
-export type RateLimitKind = 'AUTH' | 'SEND' | 'JOIN' | 'UPLOAD' | 'SOCKET' | 'HTTP'
+export type RateLimitKind = 'AUTH' | 'SEND' | 'JOIN' | 'UPLOAD' | 'SEARCH' | 'SOCKET' | 'HTTP'
 export function createRateLimiter(overrides: Partial<Record<RateLimitKind, number>> = {}) {
   const entries = new Map<string, { count: number; expires: number }>()
   const windowMs = Number(process.env.RATE_LIMIT_WINDOW_MS ?? 60000)
   if (!Number.isSafeInteger(windowMs) || windowMs < 100 || windowMs > 3600000) throw new Error('Invalid RATE_LIMIT_WINDOW_MS')
-  const defaults: Record<string, number> = { AUTH: 10, SEND: 60, JOIN: 30, UPLOAD: 10, SOCKET: 30, HTTP: 300 }
+  const defaults: Record<string, number> = { AUTH: 10, SEND: 60, JOIN: 30, UPLOAD: 10, SEARCH: 60, SOCKET: 30, HTTP: 300 }
   const limits = Object.fromEntries(Object.entries(defaults).map(([key, value]) => {
     const limit = Number(overrides[key as RateLimitKind] ?? process.env[`RATE_LIMIT_${key}_MAX`] ?? value)
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100000) throw new Error(`Invalid RATE_LIMIT_${key}_MAX`)

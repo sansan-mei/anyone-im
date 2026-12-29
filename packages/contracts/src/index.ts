@@ -22,6 +22,8 @@ export const roomSubscribeSchema = z.object({ roomId: z.string().min(1).max(64),
 export const DEFAULT_PORT = 4100
 export const DEFAULT_MESSAGE_PAGE_SIZE = 15
 export const MAX_MESSAGE_PAGE_SIZE = 20
+export const SEARCH_PAGE_SIZE = 20
+export const searchSchema = z.object({ q: z.string().trim().min(1).max(100), roomId: z.string().min(1).max(64).optional(), cursor: z.string().regex(/^\d{1,15}_[A-Za-z0-9-]{1,64}$/).optional() }).strict()
 export const SESSION_COOKIE = 'anyone_session'
 export const EXPECTED_USER_HEADER = 'X-Anyone-User-Id'
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
@@ -70,6 +72,9 @@ export interface MessageDeletion { roomId: string; messageId: string; seq: numbe
 export interface MessageChanges { resetRequired: boolean; deletions: MessageDeletion[] }
 // Optional extensions: legacy pages and legacy subscriptions remain valid.
 export interface MessagePage { messages: Message[]; hasMore: boolean; changeCursor?: ChangeCursor; changes?: MessageChanges }
+export interface SearchResult { message: Message; roomName: string }
+/** Newest first; pass nextCursor back to read older matches. */
+export interface SearchPage { results: SearchResult[]; nextCursor: string | null }
 export interface Invite { code: string; urlPath: string; expiresAt: string }
 export interface InvitePreview { roomId: string; roomName: string; expiresAt: string }
 export interface SendMessageInput { clientMessageId: string; text: string; attachmentId?: string }
