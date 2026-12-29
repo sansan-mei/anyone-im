@@ -11,6 +11,7 @@ import { Profile } from './Profile'
 import { rememberFocus } from './Modal'
 import { CreateRoom } from './CreateRoom'
 import { RoomDetails } from './RoomDetails'
+import { MessageSearch } from './MessageSearch'
 import { Discover, InviteJoin } from './JoinRooms'
 import { useRealtime } from './useRealtime'
 import { useMessageNotifications } from './useMessageNotifications'
@@ -26,9 +27,10 @@ export function Workspace({ install, user, setUser, lock, onRetry }: { install: 
   const [profileOpen, setProfileOpen] = useState(false), [createOpen, setCreateOpen] = useState(false), [detailsOpen, setDetailsOpen] = useState(false)
   const [discoverOpen, setDiscoverOpen] = useState(false), [search, setSearch] = useState('')
   const [joinRoomId, setJoinRoomId] = useState('')
+  const [messageSearchOpen, setMessageSearchOpen] = useState(false)
   // Reopening both levels of animated Radix portals after a lock can leave
   // competing focus/aria-hidden stacks. Close transient dialogs, not the chat.
-  useEffect(() => { if (paused) { setProfileOpen(false); setCreateOpen(false); setDetailsOpen(false); setDiscoverOpen(false) } }, [paused])
+  useEffect(() => { if (paused) { setProfileOpen(false); setCreateOpen(false); setDetailsOpen(false); setDiscoverOpen(false); setMessageSearchOpen(false) } }, [paused])
   const [inviteCode, setInviteCode] = useState(() => location.pathname.match(/^\/invite\/([^/]+)\/?$/)?.[1] || '')
   const [filter, setFilter] = useState<'all' | 'unread'>('all')
   const searchInput = useRef<HTMLInputElement>(null)
@@ -70,7 +72,7 @@ export function Workspace({ install, user, setUser, lock, onRetry }: { install: 
     const clicked = (event: MessageEvent) => {
       const data = event.data
       if (event.source !== navigator.serviceWorker.controller || event.origin !== location.origin || !api.isCurrent() || data?.type !== 'notification-room' || data.ownerId !== user.id || !rooms.some(room => room.id === data.roomId)) return
-      setActive(data.roomId); setDetailsOpen(false); setProfileOpen(false); setCreateOpen(false); setDiscoverOpen(false)
+      setActive(data.roomId); setDetailsOpen(false); setProfileOpen(false); setCreateOpen(false); setDiscoverOpen(false); setMessageSearchOpen(false)
       if (inviteCode) closeInvite()
     }
     navigator.serviceWorker.addEventListener('message', clicked)
@@ -83,13 +85,13 @@ export function Workspace({ install, user, setUser, lock, onRetry }: { install: 
   }, [])
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !profileOpen && !createOpen && !detailsOpen && !discoverOpen && !inviteCode) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !profileOpen && !createOpen && !detailsOpen && !discoverOpen && !messageSearchOpen && !inviteCode) {
         event.preventDefault(); setActive(current => matchMedia('(max-width:700px)').matches ? '' : current); requestAnimationFrame(() => searchInput.current?.focus())
       }
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [profileOpen, createOpen, detailsOpen, discoverOpen, inviteCode])
+  }, [profileOpen, createOpen, detailsOpen, discoverOpen, messageSearchOpen, inviteCode])
   const unreadCount = rooms.filter(r => r.lastSeq > r.lastReadSeq).length
   const filteredRooms = rooms.filter(r => r.name.toLowerCase().includes(search.trim().toLowerCase()) && (filter === 'all' || r.lastSeq > r.lastReadSeq))
   const room = rooms.find(r => r.id === active)
@@ -109,14 +111,15 @@ export function Workspace({ install, user, setUser, lock, onRetry }: { install: 
       <div className="sidebar-footer"><span className="avatar">{user.displayName.slice(0,1)}</span><span><strong>{user.displayName}</strong><small>{user.isGuest ? '访客' : `@${user.username}`}</small></span><button className="icon" aria-label="个人设置" onClick={e => { rememberFocus(e); setProfileOpen(true) }}><Settings2 size={19}/></button></div>
     </aside>
     <section data-testid="chat-panel" className="conversation" aria-label="会话">{room ? <>
-      <header className="chat-header"><button data-testid="mobile-back" className="icon mobile-back" aria-label="返回会话列表" onClick={() => { setActive(''); setDetailsOpen(false) }}><ArrowLeft size={21}/></button><span className="room-icon small">{room.visibility === 'private' ? <LockKeyhole size={19}/> : <Hash size={21}/>}</span><div className="chat-heading"><h2>{room.name}</h2><p><span className={`presence-dot ${realtime.connection}`}/><span className="chat-meta">{room.code && <span className="chat-meta-code"><span>房间码</span> <b className="room-code" data-testid="room-code">{room.code}</b></span>}<span className="chat-meta-rest">{room.code && ' · '}{room.memberCount} 位成员 · {room.visibility === 'private' ? '私密房间' : '公开房间'}</span></span></p></div><button data-testid="room-actions" className="icon" aria-label="房间详情" onClick={e => { rememberFocus(e); setDetailsOpen(true) }}><Ellipsis size={22}/></button></header>
+      <header className="chat-header"><button data-testid="mobile-back" className="icon mobile-back" aria-label="返回会话列表" onClick={() => { setActive(''); setDetailsOpen(false) }}><ArrowLeft size={21}/></button><span className="room-icon small">{room.visibility === 'private' ? <LockKeyhole size={19}/> : <Hash size={21}/>}</span><div className="chat-heading"><h2>{room.name}</h2><p><span className={`presence-dot ${realtime.connection}`}/><span className="chat-meta">{room.code && <span className="chat-meta-code"><span>房间码</span> <b className="room-code" data-testid="room-code">{room.code}</b></span>}<span className="chat-meta-rest">{room.code && ' · '}{room.memberCount} 位成员 · {room.visibility === 'private' ? '私密房间' : '公开房间'}</span></span></p></div><button className="icon" aria-label="搜索消息" title="搜索消息" onClick={e => { rememberFocus(e); setMessageSearchOpen(true) }}><Search size={20}/></button><button data-testid="room-actions" className="icon" aria-label="房间详情" onClick={e => { rememberFocus(e); setDetailsOpen(true) }}><Ellipsis size={22}/></button></header>
       {!lock && realtime.connection !== 'connected' && <div className="offline-banner" role="status"><span>{realtime.connection === 'connecting' ? '正在建立实时连接…' : '连接中断，未发送消息会保留在本机'}</span><button onClick={realtime.reconnect}>重连</button></div>}
-      <Chat key={room.id} user={user} room={room} state={state} lock={lock} onRetry={onRetry} visible={!paused && !profileOpen && !detailsOpen && !createOpen && !discoverOpen && !inviteCode} onRead={seq => setRooms(old => old.map(r => r.id === room.id ? { ...r, lastReadSeq: Math.max(r.lastReadSeq, seq) } : r))}/>
+      <Chat key={room.id} user={user} room={room} state={state} lock={lock} onRetry={onRetry} visible={!paused && !profileOpen && !detailsOpen && !createOpen && !discoverOpen && !messageSearchOpen && !inviteCode} onRead={seq => setRooms(old => old.map(r => r.id === room.id ? { ...r, lastReadSeq: Math.max(r.lastReadSeq, seq) } : r))}/>
     </> : <div className="conversation-empty"><MessageSquare size={30}/><h2>选择一处，开始对话</h2><p>每一场好对话，都从一句你好开始。</p><div className="empty-actions"><button className="primary" onClick={e => { rememberFocus(e); setDiscoverOpen(true) }}>探索房间<ArrowUpRight size={16}/></button><button className="secondary" onClick={e => { rememberFocus(e); setCreateOpen(true) }}><Plus size={16}/>创建房间</button></div></div>}</section>
     <Profile install={install} notifications={notifications} user={user} setUser={setUser} open={!paused && profileOpen} onOpenChange={setProfileOpen}/>
     <CreateRoom open={!paused && createOpen} onOpenChange={setCreateOpen} onCreated={onJoined}/>
     <Discover open={!paused && discoverOpen} onOpenChange={setDiscoverOpen} initialRoomId={joinRoomId} joinedIds={rooms.map(r => r.id)} onJoined={onJoined}/>
     {!paused && inviteCode && <InviteJoin code={inviteCode} onClose={closeInvite} onJoined={onJoined}/>}
+    {room && <MessageSearch key={`search:${room.id}`} room={room} open={!paused && messageSearchOpen} onOpenChange={setMessageSearchOpen} onOpenRoom={id => { setActive(id); setDetailsOpen(false) }}/>}
     {room && <RoomDetails key={room.id} room={room} user={user} open={!paused && detailsOpen} onOpenChange={setDetailsOpen} onChanged={refresh} onLeft={() => { removedIds.current.add(room.id); state.purge(room.id); setRooms(old => old.filter(x => x.id !== room.id)); setActive('') }}/>}
   </main>
 }

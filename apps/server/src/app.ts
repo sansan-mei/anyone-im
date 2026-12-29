@@ -3,7 +3,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AttemptLockOptions, RateLimitKind } from './security'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { guestSchema, loginSchema, registerSchema, updateProfileSchema, createRoomSchema, joinRoomSchema, joinByCodeSchema, updateRoomPasswordSchema, sendMessageSchema, readSchema, EXPECTED_USER_HEADER, MAX_ATTACHMENT_BYTES } from '@anyone-im/contracts'
+import { guestSchema, loginSchema, registerSchema, updateProfileSchema, createRoomSchema, joinRoomSchema, joinByCodeSchema, updateRoomPasswordSchema, sendMessageSchema, readSchema, searchSchema, EXPECTED_USER_HEADER, MAX_ATTACHMENT_BYTES } from '@anyone-im/contracts'
 import { Rooms } from './rooms'
 import { Attachments } from './attachments'
 import { createAttachmentRetention, createPeriodic } from './attachment-retention'
@@ -310,6 +310,14 @@ export async function createApplication(options: ApplicationOptions = {}) {
     await realtime.removeUser(c.req.param('id'), s.userId, 'left')
     return c.json({ data: null })
   }))
+  app.get('/api/search', async c => {
+    const input = parse(searchSchema, c.req.query())
+    return gate(async () => {
+      const s = await auth(c.req.raw)
+      rateLimit('SEARCH', s.userId)
+      return c.json({ data: await rooms.search(s.userId, input) })
+    })
+  })
   app.get('/api/rooms/:id/messages', async c => gate(async () => {
     const s = await auth(c.req.raw)
     return c.json({ data: await rooms.page(c.req.param('id'), s.userId, c.req.query()) })

@@ -1,0 +1,14 @@
+.message-search { display: flex; flex-direction: column; gap: 12px; }
+.message-search .search-field { width: 100%; }
+.search-scope { display: flex; gap: 8px; }
+.search-scope button { padding: 6px 14px; border: 1px solid var(--outline); border-radius: var(--radius-full); color: var(--muted); font-size: var(--text-label); }
+.search-scope [aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.search-context-bar { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.search-context-bar button { display: inline-flex; align-items: center; gap: 4px; }
+.search-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.search-item { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--outline); border-radius: 12px; text-align: left; }
+.search-item.current { border-color: var(--accent); background: var(--accent-soft); }
+.search-item > span { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.search-item time { flex: none; color: var(--muted); }
+.search-item p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+button.search-item p { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
